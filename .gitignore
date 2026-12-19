@@ -1,5 +1,3 @@
-datasets/*
-!datasets/.gitkeep
 outputs/*
 !outputs/.gitkeep
 __pycache__/

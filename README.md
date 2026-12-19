@@ -13,7 +13,6 @@ Tested on:
 
 Linux should also work with a matching PyTorch CUDA wheel (Triton is bundled with PyTorch on Linux).
 
-
 ## Installation
 
 Install PyTorch for your CUDA version first so `pip` does not pull a CPU build.
@@ -36,21 +35,26 @@ Model weights are downloaded automatically on first run into your local Hugging 
 
 ## Usage
 
+Both `-i` and `-o` accept any path on your disk. Config files (`-c / --config`) are **optional** — without `-c`, built-in defaults are used, and any CLI flag overrides the config.
+
 ### Step 1: Feature extraction (`extract.py`)
 
 ```bash
-python extract.py -i datasets/my_scene -o outputs/my_scene -c configs/pro.yaml
+# With default settings (no config file required)
+python extract.py -i /path/to/images -o outputs/my_scene
+
+# With an optional preset config
+python extract.py -i /path/to/images -o outputs/my_scene -c configs/pro.yaml
 ```
 
-Creates:
-- `outputs/my_scene/images/` — hardlinked, copied, or resized images (subfolders preserved by default)
-- `outputs/my_scene/database.db` — cameras, rigs, frames, images, keypoints, and float32 descriptors
+- `-i / --input` — folder containing your source images (plus up to 1 level of subfolders by default).
+- `-o / --output` — folder where `images/` and `database.db` will be created.
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `-c, --config` | `None` | Path to YAML preset config |
-| `-i, --input` | required | Input image directory |
-| `-o, --output` | required | Output project directory (`images/` + `database.db`) |
+| `-c, --config` | `None` | Optional YAML preset config |
+| `-i, --input` | required | Path to input image folder |
+| `-o, --output` | required | Path to output folder (creates `images/` and `database.db`) |
 | `-d, --database` | `<output>/database.db` | Custom `database.db` path |
 | `-e, --extractor` | `loma-b` | `loma-b`, `loma-b128`, `loma-b64`, `aliked-n16rot`, `aliked-n16` |
 | `-s, --max-image-size` | `0` | Max long edge in px (`0` = keep original resolution) |
@@ -68,6 +72,10 @@ Note: storing 256-dim float32 descriptors for ~1,700 images × 4,096 keypoints u
 ### Step 2: Matching (`match.py`)
 
 ```bash
+# With default settings (no config file required)
+python match.py -o outputs/my_scene
+
+# With an optional preset config
 python match.py -o outputs/my_scene -c configs/pro.yaml
 ```
 
@@ -75,10 +83,10 @@ Reads keypoints and descriptors from `database.db`, generates pairs, runs batche
 
 | Flag | Default | Description |
 | --- | --- | --- |
-| `-c, --config` | `None` | Path to YAML preset config |
-| `-o, --output` | `None` | Project directory containing `database.db` and `images/` |
+| `-c, --config` | `None` | Optional YAML preset config |
+| `-o, --output` | `None` | Output folder containing `database.db` and `images/` |
 | `-d, --database` | `<output>/database.db` | Custom `database.db` path (overrides `-o`) |
-| `-i, --images` | `<output>/images` | Custom images directory (overrides `-o`) |
+| `-i, --images` | `<output>/images` | Custom images folder (overrides `-o`) |
 | `-m, --matcher` | `loma-b` | `loma-b`, `loma-r`, `loma-l`, `loma-g`, `loma-b128`, `loma-b64`, `lightglue` |
 | `--pair-mode` | `megaloc` | `megaloc`, `sequential`, `exhaustive` |
 | `--top-k` | `35` | Top-K retrieved neighbors per image (MegaLoc) |
@@ -108,14 +116,14 @@ Descriptor types stored in `database.db` match COLMAP's `FeatureExtractorType` e
 
 ```bash
 # COLMAP extraction -> FastSfM matching
-colmap feature_extractor --database_path my.db --image_path ./images \
+colmap feature_extractor --database_path my.db --image_path /path/to/images \
   --FeatureExtraction.type LOMA_B --LomaExtraction.max_num_features 4096
-python match.py -d my.db -i ./images -m loma-l --top-k 45 --filter-threshold 0.07
+python match.py -d my.db -i /path/to/images -m loma-l --top-k 45 --filter-threshold 0.07
 ```
 
-## Presets (`configs/`)
+## Optional presets (`configs/`)
 
-CLI flags override values loaded from `--config`.
+CLI flags override values loaded from `-c / --config`.
 
 | Config | Extractor | `max_image_size` | Keypoints | Matcher | `top_k` | `seq_overlap` | `filter_threshold` | `batch_size` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
