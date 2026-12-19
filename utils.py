@@ -189,7 +189,7 @@ def read_sqlite_features(
                 kpts_map[int(img_id)] = np.zeros((0, 2), dtype=np.float32)
             else:
                 arr = np.frombuffer(blob, dtype=np.float32).reshape(int(rows), int(cols))
-                kpts_map[int(img_id)] = np.ascontiguousarray(arr[:, :2], dtype=np.float32)
+                kpts_map[int(img_id)] = np.array(arr[:, :2], dtype=np.float32, copy=True)
 
         desc_map: dict[int, np.ndarray] = {}
         seen_types: set[int] = set()
@@ -204,7 +204,7 @@ def read_sqlite_features(
                 desc_map[int(img_id)] = np.zeros((0, 0), dtype=np.float32)
             else:
                 raw = np.frombuffer(blob, dtype=np.uint8).reshape(int(rows), int(cols))
-                desc_map[int(img_id)] = np.ascontiguousarray(raw.view(np.float32))
+                desc_map[int(img_id)] = np.array(raw.view(np.float32), copy=True)
 
         kpts_list: list[np.ndarray] = []
         desc_list: list[np.ndarray] = []

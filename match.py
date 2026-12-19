@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import tempfile
 import time
 import warnings
 from collections import defaultdict
@@ -209,14 +210,13 @@ def _match_loma(
     is_full = np.zeros(n_imgs, dtype=bool)
     short_feats = {}
 
-    # Normalize pixel coordinates back to LoMa's [-1, 1] range using DB camera dimensions
     for idx, im in enumerate(images):
         kp_px = kpts_list[idx]
         w, h = float(im["width"]), float(im["height"])
         kp_norm = np.empty_like(kp_px, dtype=np.float32)
         kp_norm[:, 0] = (kp_px[:, 0] / w) * 2.0 - 1.0
         kp_norm[:, 1] = (kp_px[:, 1] / h) * 2.0 - 1.0
-        ds = torch.from_numpy(desc_list[idx].copy()).to(store_dtype)
+        ds = torch.from_numpy(desc_list[idx]).to(store_dtype)
         kp_t = torch.from_numpy(kp_norm)
         if kp_t.shape[0] == common_n:
             all_kpts[idx].copy_(kp_t)
@@ -537,17 +537,28 @@ def main():
     # Optional geometric verification via pycolmap
     if args.verify:
         import pycolmap
+
         t0 = time.perf_counter()
+        id_to_name = {im["image_id"]: im["name"] for im in images}
+        tmp_pairs = None
         try:
+            with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+                tmp_pairs = Path(tf.name)
+                for id1, id2 in matches_by_pair:
+                    tf.write(f"{id_to_name[id1]} {id_to_name[id2]}\n")
             print("Running pycolmap.verify_matches...")
-            pycolmap.verify_matches(str(db_path))
+            pycolmap.verify_matches(str(db_path), str(tmp_pairs))
             print(f"Geometric verification finished in {time.perf_counter() - t0:.1f}s")
         except Exception as exc:
             print(f"WARNING: pycolmap.verify_matches failed ({exc}).")
             print(f'Run COLMAP directly instead: colmap geometric_verifier --database_path "{db_path}"')
+        finally:
+            if tmp_pairs is not None and tmp_pairs.exists():
+                tmp_pairs.unlink(missing_ok=True)
 
     t_all = time.perf_counter() - t_total
     print(f"\nDone in {t_all:.1f}s ({t_all/60:.2f} min).")
+
 
 if __name__ == "__main__":
     main()
