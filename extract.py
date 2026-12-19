@@ -475,10 +475,6 @@ def main():
     print(f"\nDone in {t_all:.1f}s ({t_all/60:.2f} min).")
     print(f"Database: {db_path}")
     print(f"Images:   {args.input if args.copy_mode == 'inplace' else out_images}")
-    print("\nNext step (FastSfM matching):")
-    img_hint = f' -i "{args.input}"' if args.copy_mode == "inplace" else ""
-    print(f'  python match.py -o "{args.output}"{img_hint}')
-
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()

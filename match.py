@@ -216,7 +216,7 @@ def _match_loma(
         kp_norm = np.empty_like(kp_px, dtype=np.float32)
         kp_norm[:, 0] = (kp_px[:, 0] / w) * 2.0 - 1.0
         kp_norm[:, 1] = (kp_px[:, 1] / h) * 2.0 - 1.0
-        ds = torch.from_numpy(desc_list[idx]).to(store_dtype)
+        ds = torch.from_numpy(desc_list[idx].copy()).to(store_dtype)
         kp_t = torch.from_numpy(kp_norm)
         if kp_t.shape[0] == common_n:
             all_kpts[idx].copy_(kp_t)
@@ -548,13 +548,6 @@ def main():
 
     t_all = time.perf_counter() - t_total
     print(f"\nDone in {t_all:.1f}s ({t_all/60:.2f} min).")
-    out_sparse = (args.output / "sparse") if args.output else (db_path.parent / "sparse")
-    print("\nNext steps in COLMAP:")
-    if not args.verify:
-        print(f'  colmap geometric_verifier --database_path "{db_path}"')
-    print(f'  colmap mapper --database_path "{db_path}" --image_path "{images_dir}" --output_path "{out_sparse}"')
-    print(f'  # or: colmap global_mapper --database_path "{db_path}" --image_path "{images_dir}" --output_path "{out_sparse}"')
-
 
 if __name__ == "__main__":
     main()
