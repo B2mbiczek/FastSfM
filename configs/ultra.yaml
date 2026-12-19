@@ -1,0 +1,14 @@
+extract:
+  extractor: loma-b
+  max_image_size: 0
+  max_keypoints: 4096
+  camera_model: SIMPLE_RADIAL
+  camera_grouping: per_subfolder
+match:
+  matcher: loma-l
+  pair_mode: megaloc
+  top_k: 45
+  seq_overlap: 3
+  batch_size: 24
+  filter_threshold: 0.07
+  min_matches: 15

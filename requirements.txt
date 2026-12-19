@@ -1,0 +1,17 @@
+# Install PyTorch for your CUDA version first, e.g.:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+# Optional on Windows for torch.compile speedup (+25-39% LoMa matching):
+#   pip install "triton-windows>=3.6,<3.7"
+
+numpy
+pyyaml
+pillow
+opencv-python
+tqdm
+einops
+tyro
+huggingface_hub
+safetensors
+pycolmap>=4.0
+git+https://github.com/cvg/LightGlue.git
+git+https://github.com/davnords/LoMa.git

@@ -1,0 +1,13 @@
+extract:
+  extractor: aliked-n16rot
+  max_image_size: 1600
+  max_keypoints: 2048
+  camera_model: SIMPLE_RADIAL
+  camera_grouping: per_subfolder
+match:
+  matcher: lightglue
+  pair_mode: megaloc
+  top_k: 25
+  seq_overlap: 2
+  batch_size: 48
+  min_matches: 15
