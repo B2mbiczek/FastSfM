@@ -139,13 +139,14 @@ CLI flags override values loaded from `-c / --config`.
 ## Measured timings (RTX 5080 16 GB)
 
 ### Head-to-Head: FastSfM vs Native COLMAP 4.3.0 (1,733 images, RTX 5080)
-Measured on the snowy ski slope dataset (1,733 images, `2048px`, `3,072` keypoints per image):
+Measured on the snowy ski slope dataset (1,733 images, `2048px` / `1600px`, matching on GPU):
 
 | Pipeline | Feature Extraction | Pair Retrieval | Feature Matching | Total to `database.db` |
 |---|---|---|---|---|
-| **COLMAP SIFT** | 0.7 min | 8.9 min (vocab tree) | 10.1 min (GPU) | **19.7 min** *(fails on snow)* |
-| **COLMAP LoMa-B (ONNX)** | 8.6 min | 3.2 min (vocab tree) | ~133 min (~4.6s/img) | **~145 min (2.4 h)** |
-| **FastSfM LoMa-B (PyTorch)** | **5.2 min** | **9.8 s** (MegaLoc) | **~6.0 min** (106.5 pairs/s) | **~11.4 min** (**13× faster**) |
+| **COLMAP SIFT** | 0.7 min | 8.9 min *(vocab tree)* | 10.1 min | **19.7 min** *(struggles on snow)* |
+| **COLMAP LoMa-B (ONNX)** | 8.6 min | 3.2 min *(vocab tree)* | ~133 min *(~4.6s/img)* | **~145 min (2.4 h)** |
+| **FastSfM LoMa-B (`pro.yaml`)** | **5.2 min** | **9.8 s** *(MegaLoc)* | **~6.0 min** *(106.5 pairs/s)* | **~11.4 min** (**13× faster**) |
+| **FastSfM Fast (`fast.yaml`)** | **1.2 min** | **18.4 s** *(MegaLoc)* | **~3.8 min** *(133.0 pairs/s)* | **~5.0 min** (**4× faster than SIFT**) |
 
 Both LoMa pipelines produce an identical COLMAP 4.x `database.db` with 256-dim `LoMa-B` features, which can be fed directly into `colmap mapper` or `colmap global_mapper`.
 
