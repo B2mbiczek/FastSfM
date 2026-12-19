@@ -18,6 +18,9 @@ Linux should also work with a matching PyTorch CUDA wheel (Triton is bundled wit
 Install PyTorch for your CUDA version first so `pip` does not pull a CPU build.
 
 ```bash
+git clone https://github.com/B2mbiczek/FastSfM.git
+cd FastSfM
+
 conda create -n fastsfm python=3.11 -y
 conda activate fastsfm
 
