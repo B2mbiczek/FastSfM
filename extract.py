@@ -36,6 +36,8 @@ def _load_uint8_hwc(path_str: str):
 
     data = np.fromfile(path_str, dtype=np.uint8)
     bgr = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise FileNotFoundError(f"Cannot decode image: {path_str}")
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     return torch.from_numpy(rgb)
 
@@ -111,6 +113,13 @@ def _prepare_single_image(task):
 
         if copy_mode == "inplace":
             new_w, new_h = (h_raw, w_raw) if orient in (5, 6, 7, 8) else (w_raw, h_raw)
+            if (new_w > new_h) != (orig_w > orig_h):
+                if camera_model == "PINHOLE":
+                    params[0], params[1] = params[1], params[0]
+                    params[2], params[3] = params[3], params[2]
+                else:
+                    params[1], params[2] = params[2], params[1]
+                orig_w, orig_h = new_w, new_h
         elif not needs_resize and not needs_rotate and src_path.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
             new_w, new_h = w_raw, h_raw
             link_or_copy(src_path, dst_path, mode=copy_mode)
@@ -180,6 +189,7 @@ def _prepare_single_image(task):
         "model_name": camera_model,
         "params": params,
         "has_prior": has_prior,
+        "exif_rotated": needs_rotate,
         "cam_key": cam_key,
     }
 
@@ -347,7 +357,6 @@ def _write_database(
             db.write_frame(frame, use_frame_id=True)
             db.write_image(image, use_image_id=True)
 
-            # COLMAP 4.x canonical (N, 6) affine keypoint layout: [x, y, 1, 0, 0, 1]
             xy = kpts_list[idx]
             kp6 = np.zeros((xy.shape[0], 6), dtype=np.float32)
             kp6[:, :2] = xy
@@ -422,6 +431,8 @@ def main():
     db_path.parent.mkdir(parents=True, exist_ok=True)
     if args.copy_mode != "inplace":
         out_images.mkdir(parents=True, exist_ok=True)
+    elif args.max_image_size > 0:
+        print("NOTE: --max-image-size is ignored when --copy-mode is inplace.")
 
     src_images = find_images(args.input, max_depth=args.max_depth)
     if not src_images:
@@ -452,6 +463,13 @@ def main():
         meta_list = list(tqdm(pool.map(_prepare_single_image, tasks, chunksize=8), total=len(tasks), desc="Pre-process", ascii=True))
     t_prep = time.perf_counter() - t0
     n_priors = sum(1 for m in meta_list if m["has_prior"])
+    if args.copy_mode == "inplace":
+        n_rot = sum(1 for m in meta_list if m["exif_rotated"])
+        if n_rot > 0:
+            print(
+                f"WARNING: {n_rot} image(s) have EXIF orientation != 1. "
+                "With --copy-mode inplace, images are not auto-rotated on disk; use link/copy if orientation issues occur."
+            )
     print(f"[1/3] Pre-process: {t_prep:.1f}s | EXIF focal prior: {n_priors}/{len(meta_list)}")
 
     # 2. Extraction
@@ -475,6 +493,7 @@ def main():
     print(f"\nDone in {t_all:.1f}s ({t_all/60:.2f} min).")
     print(f"Database: {db_path}")
     print(f"Images:   {args.input if args.copy_mode == 'inplace' else out_images}")
+
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()

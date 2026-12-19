@@ -160,6 +160,7 @@ def _match_loma(
     images: list[dict],
     kpts_list: list[np.ndarray],
     desc_list: list[np.ndarray],
+    desc_dim: int,
     pairs: list[tuple[int, int]],
     matcher_name: str,
     batch_size: int,
@@ -199,11 +200,16 @@ def _match_loma(
     n_imgs = len(images)
     lengths = [k.shape[0] for k in kpts_list]
     common_n = max(set(lengths), key=lengths.count)
-    desc_dim = desc_list[0].shape[1]
+    if common_n == 0:
+        return {}
 
     est_bytes = n_imgs * (common_n * desc_dim * 2 + common_n * 2 * 4)
-    store_dev = "cuda" if est_bytes < int(6.5 * 1024**3) else "cpu"
-    print(f"LoMa ({matcher_name}): dtype={str(amp_dtype).split('.')[-1]} | feature cache={store_dev.upper()} (~{est_bytes/1024**3:.2f} GB)")
+    free_vram, _ = torch.cuda.mem_get_info()
+    store_dev = "cuda" if est_bytes < int(free_vram * 0.45) else "cpu"
+    print(
+        f"LoMa ({matcher_name}): dtype={str(amp_dtype).split('.')[-1]} | "
+        f"feature cache={store_dev.upper()} (~{est_bytes/1024**3:.2f} GB, free VRAM={free_vram/1024**3:.1f} GB)"
+    )
 
     all_kpts = torch.empty((n_imgs, common_n, 2), dtype=torch.float32, device=store_dev, pin_memory=(store_dev == "cpu"))
     all_desc = torch.empty((n_imgs, common_n, desc_dim), dtype=store_dtype, device=store_dev, pin_memory=(store_dev == "cpu"))
@@ -212,6 +218,12 @@ def _match_loma(
 
     for idx, im in enumerate(images):
         kp_px = kpts_list[idx]
+        if kp_px.shape[0] == 0:
+            short_feats[idx] = (
+                torch.empty((0, 2), dtype=torch.float32, device=store_dev),
+                torch.empty((0, desc_dim), dtype=store_dtype, device=store_dev),
+            )
+            continue
         w, h = float(im["width"]), float(im["height"])
         kp_norm = np.empty_like(kp_px, dtype=np.float32)
         kp_norm[:, 0] = (kp_px[:, 0] / w) * 2.0 - 1.0
@@ -238,11 +250,11 @@ def _match_loma(
     full_pairs.sort()
 
     if matcher_name == "loma-g":
-        bs_full = max(8, min(batch_size, 16))
+        bs_full = max(1, min(batch_size, 16))
     elif matcher_name == "loma-l":
-        bs_full = max(8, min(batch_size, 24))
+        bs_full = max(1, min(batch_size, 24))
     else:
-        bs_full = max(8, batch_size)
+        bs_full = max(1, batch_size)
 
     compiled_model = None
     if use_compile and len(full_pairs) >= bs_full * 4:
@@ -307,7 +319,7 @@ def _match_loma(
 
         for (n0, n1), b_pairs in sorted(short_buckets.items(), key=lambda x: len(x[1]), reverse=True):
             b_pairs.sort()
-            bs_s = bs_full if max(n0, n1) <= 3072 else max(8, bs_full // 2)
+            bs_s = bs_full if max(n0, n1) <= 3072 else max(1, bs_full // 2)
             for start in range(0, len(b_pairs), bs_s):
                 chunk = b_pairs[start : start + bs_s]
                 k0 = torch.stack([all_kpts[i] if is_full[i] else short_feats[i][0] for i, _ in chunk], dim=0).cuda(non_blocking=True)
@@ -352,14 +364,27 @@ def _match_lightglue(
     n_imgs = len(images)
     lengths = [k.shape[0] for k in kpts_list]
     common_n = max(set(lengths), key=lengths.count)
+    if common_n == 0:
+        return {}
 
-    all_kpts = torch.empty((n_imgs, common_n, 2), dtype=torch.float16, device="cuda")
-    all_desc = torch.empty((n_imgs, common_n, 128), dtype=torch.float16, device="cuda")
-    all_sizes = torch.empty((n_imgs, 2), dtype=torch.float16, device="cuda")
+    est_bytes = n_imgs * (common_n * 128 * 2 + common_n * 2 * 2)
+    free_vram, _ = torch.cuda.mem_get_info()
+    store_dev = "cuda" if est_bytes < int(free_vram * 0.45) else "cpu"
+
+    all_kpts = torch.empty((n_imgs, common_n, 2), dtype=torch.float16, device=store_dev, pin_memory=(store_dev == "cpu"))
+    all_desc = torch.empty((n_imgs, common_n, 128), dtype=torch.float16, device=store_dev, pin_memory=(store_dev == "cpu"))
+    all_sizes = torch.empty((n_imgs, 2), dtype=torch.float16, device=store_dev, pin_memory=(store_dev == "cpu"))
     is_full = np.zeros(n_imgs, dtype=bool)
     short_feats = {}
 
     for idx, im in enumerate(images):
+        if kpts_list[idx].shape[0] == 0:
+            short_feats[idx] = (
+                torch.empty((0, 2), dtype=torch.float16, device=store_dev),
+                torch.empty((0, 128), dtype=torch.float16, device=store_dev),
+                torch.tensor([im["width"], im["height"]], dtype=torch.float16, device=store_dev),
+            )
+            continue
         kp_t = torch.from_numpy(kpts_list[idx] - 0.5).half()
         ds_t = torch.from_numpy(desc_list[idx]).half()
         sz_t = torch.tensor([im["width"], im["height"]], dtype=torch.float16)
@@ -369,7 +394,7 @@ def _match_lightglue(
             all_sizes[idx].copy_(sz_t)
             is_full[idx] = True
         else:
-            short_feats[idx] = (kp_t.cuda(), ds_t.cuda(), sz_t.cuda())
+            short_feats[idx] = (kp_t.to(store_dev), ds_t.to(store_dev), sz_t.to(store_dev))
 
     full_pairs: list[tuple[int, int]] = []
     short_buckets: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
@@ -383,7 +408,7 @@ def _match_lightglue(
                 short_buckets[(m, n)].append((i, j))
     full_pairs.sort()
 
-    bs_full = batch_size if common_n <= 2048 else max(8, batch_size // 2)
+    bs_full = max(1, batch_size if common_n <= 2048 else max(1, batch_size // 2))
     total_pairs = len(full_pairs) + sum(len(v) for v in short_buckets.values())
     matches_by_pair: dict[tuple[int, int], np.ndarray] = {}
 
@@ -391,11 +416,19 @@ def _match_lightglue(
         pbar = tqdm(total=total_pairs, desc=f"Match lightglue (bs={bs_full})", ascii=True)
         for start in range(0, len(full_pairs), bs_full):
             chunk = full_pairs[start : start + bs_full]
-            i0 = torch.tensor([i for i, _ in chunk], dtype=torch.long, device="cuda")
-            i1 = torch.tensor([j for _, j in chunk], dtype=torch.long, device="cuda")
+            i0 = torch.tensor([i for i, _ in chunk], dtype=torch.long, device=store_dev)
+            i1 = torch.tensor([j for _, j in chunk], dtype=torch.long, device=store_dev)
             pred = matcher({
-                "image0": {"keypoints": all_kpts[i0], "descriptors": all_desc[i0], "image_size": all_sizes[i0]},
-                "image1": {"keypoints": all_kpts[i1], "descriptors": all_desc[i1], "image_size": all_sizes[i1]},
+                "image0": {
+                    "keypoints": all_kpts[i0].cuda(non_blocking=True),
+                    "descriptors": all_desc[i0].cuda(non_blocking=True),
+                    "image_size": all_sizes[i0].cuda(non_blocking=True),
+                },
+                "image1": {
+                    "keypoints": all_kpts[i1].cuda(non_blocking=True),
+                    "descriptors": all_desc[i1].cuda(non_blocking=True),
+                    "image_size": all_sizes[i1].cuda(non_blocking=True),
+                },
             })
             for idx, m_idx in enumerate(pred["matches"]):
                 if m_idx.shape[0] >= min_matches:
@@ -407,19 +440,19 @@ def _match_lightglue(
 
         for (m, n), b_pairs in sorted(short_buckets.items(), key=lambda x: len(x[1]), reverse=True):
             b_pairs.sort()
-            bs_s = batch_size if max(m, n) <= 2048 else max(8, batch_size // 2)
+            bs_s = max(1, batch_size if max(m, n) <= 2048 else max(1, batch_size // 2))
             for start in range(0, len(b_pairs), bs_s):
                 chunk = b_pairs[start : start + bs_s]
                 pred = matcher({
                     "image0": {
-                        "keypoints": torch.stack([all_kpts[i] if is_full[i] else short_feats[i][0] for i, _ in chunk], dim=0),
-                        "descriptors": torch.stack([all_desc[i] if is_full[i] else short_feats[i][1] for i, _ in chunk], dim=0),
-                        "image_size": torch.stack([all_sizes[i] if is_full[i] else short_feats[i][2] for i, _ in chunk], dim=0),
+                        "keypoints": torch.stack([all_kpts[i] if is_full[i] else short_feats[i][0] for i, _ in chunk], dim=0).cuda(non_blocking=True),
+                        "descriptors": torch.stack([all_desc[i] if is_full[i] else short_feats[i][1] for i, _ in chunk], dim=0).cuda(non_blocking=True),
+                        "image_size": torch.stack([all_sizes[i] if is_full[i] else short_feats[i][2] for i, _ in chunk], dim=0).cuda(non_blocking=True),
                     },
                     "image1": {
-                        "keypoints": torch.stack([all_kpts[j] if is_full[j] else short_feats[j][0] for _, j in chunk], dim=0),
-                        "descriptors": torch.stack([all_desc[j] if is_full[j] else short_feats[j][1] for _, j in chunk], dim=0),
-                        "image_size": torch.stack([all_sizes[j] if is_full[j] else short_feats[j][2] for _, j in chunk], dim=0),
+                        "keypoints": torch.stack([all_kpts[j] if is_full[j] else short_feats[j][0] for _, j in chunk], dim=0).cuda(non_blocking=True),
+                        "descriptors": torch.stack([all_desc[j] if is_full[j] else short_feats[j][1] for _, j in chunk], dim=0).cuda(non_blocking=True),
+                        "image_size": torch.stack([all_sizes[j] if is_full[j] else short_feats[j][2] for _, j in chunk], dim=0).cuda(non_blocking=True),
                     },
                 })
                 for idx, m_idx in enumerate(pred["matches"]):
@@ -493,9 +526,11 @@ def main():
     # 1. Read database via pure sqlite3 (compatible with COLMAP 4.2.x and 4.3.x)
     t0 = time.perf_counter()
     _, images = read_sqlite_cameras_and_images(db_path)
+    if len(images) < 2:
+        raise SystemExit(f"Need at least 2 images in database to match (found {len(images)}).")
     image_ids = [im["image_id"] for im in images]
     kpts_list, desc_list, seen_types = read_sqlite_features(db_path, image_ids)
-    desc_dim = desc_list[0].shape[1] if desc_list else 0
+    desc_dim = next((d.shape[1] for d in desc_list if d.ndim == 2 and d.shape[0] > 0), 0)
     _validate_compatibility(args.matcher, desc_dim, seen_types)
     t_read = time.perf_counter() - t0
     print(f"[1/4] Loaded DB: {len(images)} images | {desc_dim}-dim desc | types={sorted(seen_types)} ({t_read:.1f}s)")
@@ -517,6 +552,7 @@ def main():
             images,
             kpts_list,
             desc_list,
+            desc_dim,
             pairs,
             args.matcher,
             args.batch_size,
