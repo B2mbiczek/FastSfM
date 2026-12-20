@@ -5,11 +5,11 @@ Two-step PyTorch CLI (`extract.py` + `match.py`) for generating and matching **C
 Uses **MegaLoc** for pair retrieval and batched **LoMa** or **ALIKED + LightGlue** for extraction and matching. Reads and writes COLMAP's SQLite format (`rigs`, `frames`, `descriptors.type`) directly, so databases work in both directions with COLMAP 4.2.x and 4.3.x.
 
 Tested on:
-- Windows 11, Python 3.11
+- Windows 11 & Linux (WSL2), Python 3.11
 - NVIDIA RTX 5080 (16 GB VRAM, `sm_120`)
 - PyTorch 2.11.0 + CUDA 12.8
-- Triton 3.6.0 (`triton-windows`)
-- COLMAP 4.3.0 / `pycolmap` 4.2.1
+- Triton 3.6.0 (`triton-windows` on Windows; bundled with PyTorch on Linux)
+- COLMAP 4.3.0 / pycolmap 4.2.1
 
 Linux should also work with a matching PyTorch CUDA wheel (Triton is bundled with PyTorch on Linux).
 
