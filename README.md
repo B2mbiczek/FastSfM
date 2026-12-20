@@ -11,8 +11,6 @@ Tested on:
 - Triton 3.6.0 (`triton-windows` on Windows; bundled with PyTorch on Linux)
 - COLMAP 4.3.0 / pycolmap 4.2.1
 
-Linux should also work with a matching PyTorch CUDA wheel (Triton is bundled with PyTorch on Linux).
-
 ## Installation
 
 Install PyTorch for your CUDA version first so `pip` does not pull a CPU build.
